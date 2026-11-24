@@ -1,0 +1,11 @@
+# Local Python environment and bytecode
+/.venv/
+__pycache__/
+*.pyc
+
+# Local MQTT credentials and broker configuration
+/mqtt_passwords.txt
+/mosquitto-lan.conf
+
+# Separate Git checkout for the same origin
+/Speech Reconition & Embedded System Project/

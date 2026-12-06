@@ -30,9 +30,14 @@ VOICE_OPTIONS = VadOptions(
     speech_pad_ms=0,
 )
 
-MQTT_BROKER = "10.76.234.36"
+MQTT_BROKER = "127.0.0.1"
 MQTT_PORT = 1883
 MQTT_USER = "iotuser"
+DEVICE_COMMANDS = {
+    "LIGHT": ("home/light/set", {"ON", "OFF"}),
+    "FAN": ("home/fan/set", {"ON", "OFF"}),
+    "DOOR": ("home/door/set", {"OPEN", "CLOSE"}),
+}
 parser = ArgumentParser(description="Control MQTT devices with voice commands.")
 parser.add_argument(
     "--mic",
@@ -79,26 +84,6 @@ def transcribe(audio):
         s.text.strip() for s in segments
     ).strip()
 
-def show_transcript_progress(transcript, displayed_words):
-    words = transcript.rstrip(".!?").split()
-    if not words or words == displayed_words:
-        return displayed_words
-
-    shared_words = 0
-    for previous_word, word in zip(displayed_words, words):
-        if previous_word != word:
-            break
-        shared_words += 1
-
-    
-    first_length = min(shared_words + 1, len(words))
-    for length in range(first_length, len(words) + 1):
-        print(" ".join(words[:length]), flush=True)
-
-    return words
-
-
-
 #mqtt commands
 def on_mqtt_connect(client, userdata, flags, reason_code, properties):
     if reason_code.is_failure:
@@ -108,7 +93,7 @@ def on_mqtt_connect(client, userdata, flags, reason_code, properties):
 
 
 def execute_command(transcript, mqtt_client):
-    command = parse_command(transcript)
+    command = parse_command(transcript, allow_repeated=True)
 
     if command is None:
         print("No valid command detected.")
@@ -120,11 +105,12 @@ def execute_command(transcript, mqtt_client):
     print(f"Detected: {device} -> {action}")
 
     
-    if device != "LIGHT":
+    if device not in DEVICE_COMMANDS:
         print("Device not connected yet.")
         return
 
-    if action not in ("ON", "OFF"):
+    topic, allowed_actions = DEVICE_COMMANDS[device]
+    if action not in allowed_actions:
         return
 
     if not mqtt_client.is_connected():
@@ -132,10 +118,10 @@ def execute_command(transcript, mqtt_client):
         return
 
     try:
-        result = mqtt_client.publish("home/light/set", payload=action, qos=1)
+        result = mqtt_client.publish(topic, payload=action, qos=1)
         result.wait_for_publish(timeout=5)
         if result.is_published():
-            print(f"MQTT broker acknowledged {action} on home/light/set")
+            print(f"MQTT broker acknowledged {action} on {topic}")
         else:
             print("MQTT broker acknowledgement timed out.")
     except (RuntimeError, ValueError) as error:
@@ -222,7 +208,7 @@ try:
                     speech_start = timestamp
                     last_voice = timestamp
                     last_preview = timestamp
-                    displayed_words = []
+                    last_partial = ""
 
                     print("\nSpeech detected...")
 
@@ -244,14 +230,17 @@ try:
             ):
                 audio = np.concatenate(speech_chunks)
                 partial = transcribe(audio)
-                displayed_words = show_transcript_progress(partial, displayed_words)
+                display = partial.rstrip(".!?").casefold()
+                if display and display != last_partial:
+                    print("Partial:", partial, flush=True)
+                    last_partial = display
                 last_preview = timestamp
 
             # Process once speech has ended
             if silence_duration >= END_SILENCE:
                 audio = np.concatenate(speech_chunks)
                 final_text = transcribe(audio)
-                show_transcript_progress(final_text, displayed_words)
+                print("Final:", final_text or "(empty)", flush=True)
                 execute_command(final_text, mqtt_client)
 
                 

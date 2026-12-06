@@ -1,42 +1,37 @@
 
 import re
 
-def parse_command(transcript):
-    text = transcript.lower().strip()
+def parse_command(transcript, *, allow_repeated=False):
+    text = transcript.casefold().replace("’", "'").strip()
 
     
     if re.search(r"\b(don't|do not|never|not)\b", text):
         return None
 
-    #light and fan
-    pattern1 = r"\bturn\s+(on|off)\s+(?:the\s+)?(light|lamp|fan)\b"
-
-    #door and curtain
-    pattern2 = r"\b(open|close)\s+(?:the\s+)?(door|curtain)\b"
-
-    matches = []
-
-    for match in re.finditer(pattern1, text):
-        action, device = match.groups()
-        if device == "lamp":
-            device = "light"
-        matches.append({
-            "device": device.upper(),
-            "action": action.upper()
-        })
-
-    for match in re.finditer(pattern2, text):
-        action, device = match.groups()
-        matches.append({
-            "device": device.upper(),
-            "action": action.upper()
-        })
-
-    #accept one command only
-    if len(matches) != 1:
+    toggle_device = r"(?:light|lamp|fan)"
+    patterns = (
+        rf"\b(?:turn|switch)\s+(?P<action>on|off)\s+(?:\w+\s+)*?(?P<device>{toggle_device})\b(?!\s+(?:on|off)\b)",
+        rf"\b(?:turn|switch)\s+(?:\w+\s+)*?(?P<device>{toggle_device})\s+(?P<action>on|off)\b",
+        r"\b(?P<action>open|close)\s+(?:\w+\s+)*?(?P<device>(?:front\s+)?door|curtain)\b",
+        r"\b(?P<device>(?:front\s+)?door|curtain)\s+(?:\w+\s+)*?(?P<action>open|close)\b",
+    )
+    matches = [match for pattern in patterns for match in re.finditer(pattern, text)]
+    if not matches:
         return None
 
-    return matches[0]
+    first = matches[0]
+    if len(matches) > 1:
+        phrase = " ".join(first.group().split())
+        normalized = " ".join(re.sub(r"[.!?,]+", " ", text).split())
+        if not allow_repeated or normalized != " ".join([phrase] * len(matches)):
+            return None
+
+    device = first["device"]
+    if device == "lamp":
+        device = "light"
+    elif device.endswith("door"):
+        device = "door"
+    return {"device": device.upper(), "action": first["action"].upper()}
 
 
 if __name__ == "__main__":

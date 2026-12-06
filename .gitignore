@@ -9,3 +9,8 @@ __pycache__/
 
 # Separate Git checkout for the same origin
 /Speech Reconition & Embedded System Project/
+
+# Generated PlatformIO files and local ESP32 credentials
+/embedded/.pio/
+/embedded/include/secrets.h
+/embedded/.vscode/

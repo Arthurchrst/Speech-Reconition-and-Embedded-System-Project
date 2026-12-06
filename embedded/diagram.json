@@ -1,0 +1,229 @@
+{
+  "version": 1,
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 130,
+      "left": 205,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led",
+      "top": 90,
+      "left": 260,
+      "attrs": {
+        "color": "green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "fanResistor",
+      "top": 240,
+      "left": 205,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "fan",
+      "top": 200,
+      "left": 260,
+      "attrs": {
+        "color": "blue",
+        "label": "Fan"
+      }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "doorServo",
+      "top": -10,
+      "left": 340,
+      "attrs": {
+        "horn": "single"
+      }
+    },
+    {
+      "type": "wokwi-breadboard",
+      "id": "bb",
+      "top": 310,
+      "left": 12,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht",
+      "top": 570,
+      "left": 90,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-pir-motion-sensor",
+      "id": "pir",
+      "top": 570,
+      "left": 350,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "dhtPullup",
+      "top": 536,
+      "left": 150,
+      "attrs": {
+        "value": "10000"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:2",
+      "r1:1",
+      "green",
+      []
+    ],
+    [
+      "r1:2",
+      "led:A",
+      "green",
+      []
+    ],
+    [
+      "led:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:25",
+      "fanResistor:1",
+      "blue",
+      []
+    ],
+    [
+      "fanResistor:2",
+      "fan:A",
+      "blue",
+      []
+    ],
+    [
+      "fan:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "doorServo:PWM",
+      "esp:18",
+      "orange",
+      []
+    ],
+    [
+      "doorServo:V+",
+      "esp:5V",
+      "red",
+      []
+    ],
+    [
+      "doorServo:GND",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "esp:26",
+      "bb:5t.a",
+      "green",
+      []
+    ],
+    [
+      "bb:5t.e",
+      "dht:SDA",
+      "green",
+      []
+    ],
+    [
+      "esp:3V3",
+      "bb:8t.a",
+      "red",
+      []
+    ],
+    [
+      "bb:8t.e",
+      "dht:VCC",
+      "red",
+      []
+    ],
+    [
+      "bb:5t.c",
+      "dhtPullup:1",
+      "green",
+      []
+    ],
+    [
+      "bb:8t.c",
+      "dhtPullup:2",
+      "red",
+      []
+    ],
+    [
+      "esp:GND.1",
+      "bb:11t.a",
+      "black",
+      []
+    ],
+    [
+      "bb:11t.e",
+      "dht:GND",
+      "black",
+      []
+    ],
+    [
+      "esp:27",
+      "bb:23t.a",
+      "yellow",
+      []
+    ],
+    [
+      "bb:23t.e",
+      "pir:OUT",
+      "yellow",
+      []
+    ],
+    [
+      "esp:5V",
+      "bb:26t.a",
+      "red",
+      []
+    ],
+    [
+      "bb:26t.e",
+      "pir:VCC",
+      "red",
+      []
+    ],
+    [
+      "bb:11t.b",
+      "bb:29t.b",
+      "black",
+      []
+    ],
+    [
+      "bb:29t.e",
+      "pir:GND",
+      "black",
+      []
+    ]
+  ]
+}

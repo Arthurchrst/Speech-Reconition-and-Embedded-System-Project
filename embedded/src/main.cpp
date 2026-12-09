@@ -4,6 +4,7 @@
 #include <PubSubClient.h>
 #ifdef WOKWI_SIMULATION
 #include <DHTesp.h>
+#include <esp_arduino_version.h>
 #endif
 
 #include "secrets.h"
@@ -20,6 +21,9 @@ const int LED_PIN = 2;
 #ifdef WOKWI_SIMULATION
 const int FAN_LED_PIN = 25;
 const int DOOR_SERVO_PIN = 18;
+#if ESP_ARDUINO_VERSION_MAJOR < 3
+const int DOOR_SERVO_CHANNEL = 0;
+#endif
 const int SERVO_HZ = 50;
 const int SERVO_BITS = 14;
 const unsigned int CLOSED_DUTY = 600UL * (1UL << SERVO_BITS) / 20000UL;
@@ -38,6 +42,18 @@ WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
 
 #ifdef WOKWI_SIMULATION
+bool writeDoorServo(unsigned int duty) {
+  if (!doorServoReady) {
+    return false;
+  }
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  return ledcWrite(DOOR_SERVO_PIN, duty);
+#else
+  ledcWrite(DOOR_SERVO_CHANNEL, duty);
+  return true;
+#endif
+}
+
 void monitorSensors(unsigned long now) {
   const int motion = digitalRead(PIR_PIN);
   const char* motionState = motion == HIGH ? "DETECTED" : "CLEAR";
@@ -98,7 +114,7 @@ void onMessage(char* topic, byte* payload, unsigned int length) {
   }
   else if (String(topic) == "home/door/set" && (message == "OPEN" || message == "CLOSE")) {
     const bool open = message == "OPEN";
-    if (doorServoReady && ledcWrite(DOOR_SERVO_PIN, open ? OPEN_DUTY : CLOSED_DUTY)) {
+    if (writeDoorServo(open ? OPEN_DUTY : CLOSED_DUTY)) {
       mqtt.publish("home/door/state", open ? "OPEN" : "CLOSED");
     } else {
       Serial.println("Door servo PWM unavailable");
@@ -115,10 +131,15 @@ void setup() {
 #ifdef WOKWI_SIMULATION
   pinMode(FAN_LED_PIN, OUTPUT);
   digitalWrite(FAN_LED_PIN, LOW);
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
   doorServoReady = ledcAttach(DOOR_SERVO_PIN, SERVO_HZ, SERVO_BITS);
+#else
+  doorServoReady = ledcSetup(DOOR_SERVO_CHANNEL, SERVO_HZ, SERVO_BITS) > 0;
   if (doorServoReady) {
-    ledcWrite(DOOR_SERVO_PIN, CLOSED_DUTY);
+    ledcAttachPin(DOOR_SERVO_PIN, DOOR_SERVO_CHANNEL);
   }
+#endif
+  writeDoorServo(CLOSED_DUTY);
   pinMode(PIR_PIN, INPUT);
   dht.setup(DHT_PIN, DHTesp::DHT22);
   WiFi.begin("Wokwi-GUEST", "", 6);

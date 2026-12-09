@@ -1,7 +1,7 @@
 
 import re
 
-def parse_command(transcript, *, allow_repeated=False):
+def parse_command(transcript, *, allow_repeated=False, standalone=False):
     text = transcript.casefold().replace("’", "'").strip()
 
     
@@ -9,13 +9,26 @@ def parse_command(transcript, *, allow_repeated=False):
         return None
 
     toggle_device = r"(?:light|lamp|fan)"
+    door_device = r"(?:(?:front\s+)?door|curtain)"
+    filler = r"(?:\w+\s+)*?"
+    if standalone:
+        # Uploaded audio must contain a single directive, not a partial match
+        # in a conversation or the first clause of a compound command.
+        text = re.sub(r"^please,?\s+", "", text.rstrip(".!?,").strip())
+        text = re.sub(r",?\s+please$", "", text)
+        door_device = r"(?:front\s+)?door"
+        filler = r"(?:the\s+)?"
+
     patterns = (
-        rf"\b(?:turn|switch)\s+(?P<action>on|off)\s+(?:\w+\s+)*?(?P<device>{toggle_device})\b(?!\s+(?:on|off)\b)",
-        rf"\b(?:turn|switch)\s+(?:\w+\s+)*?(?P<device>{toggle_device})\s+(?P<action>on|off)\b",
-        r"\b(?P<action>open|close)\s+(?:\w+\s+)*?(?P<device>(?:front\s+)?door|curtain)\b",
-        r"\b(?P<device>(?:front\s+)?door|curtain)\s+(?:\w+\s+)*?(?P<action>open|close)\b",
+        rf"\b(?:turn|switch)\s+(?P<action>on|off)\s+{filler}(?P<device>{toggle_device})\b(?!\s+(?:on|off)\b)",
+        rf"\b(?:turn|switch)\s+{filler}(?P<device>{toggle_device})\s+(?P<action>on|off)\b",
+        rf"\b(?P<action>open|close)\s+{filler}(?P<device>{door_device})\b",
+        rf"\b(?P<device>{door_device})\s+{filler}(?P<action>open|close)\b",
     )
-    matches = [match for pattern in patterns for match in re.finditer(pattern, text)]
+    if standalone:
+        matches = [match for pattern in patterns if (match := re.fullmatch(pattern, text))]
+    else:
+        matches = [match for pattern in patterns for match in re.finditer(pattern, text)]
     if not matches:
         return None
 

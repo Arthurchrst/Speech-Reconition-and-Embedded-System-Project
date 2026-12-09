@@ -1,0 +1,8 @@
+numpy
+sounddevice
+faster-whisper>=1.2.1,<2
+av>=11,<20
+paho-mqtt>=2,<3
+fastapi>=0.166,<1
+uvicorn>=0.30,<1
+python-multipart>=0.0.34,<1

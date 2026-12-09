@@ -17,9 +17,11 @@ const char* MQTT_CLIENT_ID = "ESP32_SmartHome";
 #endif
 
 const int LED_PIN = 2;
+bool lightOn = false;
 
 #ifdef WOKWI_SIMULATION
 const int FAN_LED_PIN = 25;
+bool fanOn = false;
 const int DOOR_SERVO_PIN = 18;
 #if ESP_ARDUINO_VERSION_MAJOR < 3
 const int DOOR_SERVO_CHANNEL = 0;
@@ -29,6 +31,7 @@ const int SERVO_BITS = 14;
 const unsigned int CLOSED_DUTY = 600UL * (1UL << SERVO_BITS) / 20000UL;
 const unsigned int OPEN_DUTY = 1500UL * (1UL << SERVO_BITS) / 20000UL;
 bool doorServoReady = false;
+const char* doorState = nullptr;
 const int DHT_PIN = 26;
 const int PIR_PIN = 27;
 const unsigned long DHT_INTERVAL_MS = 5000;
@@ -40,6 +43,16 @@ int lastPublishedMotion = -1;
 
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
+
+const char* powerState(bool on) {
+  return on ? "ON" : "OFF";
+}
+
+void reportCommandState(const char* topic, const char* state) {
+  // Retain the latest state for new subscribers. Only the live reply confirms a command.
+  mqtt.publish(topic, state, true);
+  mqtt.publish(topic, state);
+}
 
 #ifdef WOKWI_SIMULATION
 bool writeDoorServo(unsigned int duty) {
@@ -97,25 +110,22 @@ void onMessage(char* topic, byte* payload, unsigned int length) {
 
   Serial.println("Received: " + message);
 
-  if (String(topic) == "home/light/set") {
-    if (message == "ON") {
-      digitalWrite(LED_PIN, HIGH);
-      mqtt.publish("home/light/state", "ON");
-    }
-    else if (message == "OFF") {
-      digitalWrite(LED_PIN, LOW);
-      mqtt.publish("home/light/state", "OFF");
-    }
+  if (String(topic) == "home/light/set" && (message == "ON" || message == "OFF")) {
+    lightOn = message == "ON";
+    digitalWrite(LED_PIN, lightOn ? HIGH : LOW);
+    reportCommandState("home/light/state", powerState(lightOn));
   }
 #ifdef WOKWI_SIMULATION
   else if (String(topic) == "home/fan/set" && (message == "ON" || message == "OFF")) {
-    digitalWrite(FAN_LED_PIN, message == "ON" ? HIGH : LOW);
-    mqtt.publish("home/fan/state", message.c_str());
+    fanOn = message == "ON";
+    digitalWrite(FAN_LED_PIN, fanOn ? HIGH : LOW);
+    reportCommandState("home/fan/state", powerState(fanOn));
   }
   else if (String(topic) == "home/door/set" && (message == "OPEN" || message == "CLOSE")) {
     const bool open = message == "OPEN";
     if (writeDoorServo(open ? OPEN_DUTY : CLOSED_DUTY)) {
-      mqtt.publish("home/door/state", open ? "OPEN" : "CLOSED");
+      doorState = open ? "OPEN" : "CLOSED";
+      reportCommandState("home/door/state", doorState);
     } else {
       Serial.println("Door servo PWM unavailable");
     }
@@ -139,7 +149,9 @@ void setup() {
     ledcAttachPin(DOOR_SERVO_PIN, DOOR_SERVO_CHANNEL);
   }
 #endif
-  writeDoorServo(CLOSED_DUTY);
+  if (writeDoorServo(CLOSED_DUTY)) {
+    doorState = "CLOSED";
+  }
   pinMode(PIR_PIN, INPUT);
   dht.setup(DHT_PIN, DHTesp::DHT22);
   WiFi.begin("Wokwi-GUEST", "", 6);
@@ -169,9 +181,13 @@ void loop() {
     if (mqtt.connect(MQTT_CLIENT_ID, MQTT_USER, MQTT_PASS)) {
       Serial.println("MQTT connected!");
       mqtt.subscribe("home/light/set");
+      mqtt.publish("home/light/state", powerState(lightOn), true);
 #ifdef WOKWI_SIMULATION
       mqtt.subscribe("home/fan/set");
       mqtt.subscribe("home/door/set");
+      mqtt.publish("home/fan/state", powerState(fanOn), true);
+      // Clear any retained door state if the servo did not initialize.
+      mqtt.publish("home/door/state", doorState ? doorState : "", true);
       lastPublishedMotion = -1;
 #endif
     } else {

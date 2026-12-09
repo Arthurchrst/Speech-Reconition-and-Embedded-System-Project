@@ -7,28 +7,21 @@ from getpass import getpass
 
 import numpy as np
 import sounddevice as sd
-from faster_whisper import WhisperModel
-from faster_whisper.vad import VadOptions, get_speech_timestamps
+from faster_whisper.vad import get_speech_timestamps
 import paho.mqtt.client as mqtt
 
 from command_parser import parse_command
+from whisper_recognition import (
+    MAX_SPEECH_SECONDS, SAMPLE_RATE, VOICE_OPTIONS, load_model, transcribe,
+)
 
 
 #config
-SAMPLE_RATE = 16000
 BLOCK_SIZE = 4000
 
 END_SILENCE = 0.9
 PREVIEW_INTERVAL = 0.5
-MAX_SPEECH_SECONDS = 10
 INPUT_HINT_DELAY = 12
-
-VOICE_OPTIONS = VadOptions(
-    threshold=0.4,
-    min_speech_duration_ms=64,
-    min_silence_duration_ms=96,
-    speech_pad_ms=0,
-)
 
 MQTT_BROKER = "127.0.0.1"
 MQTT_PORT = 1883
@@ -64,25 +57,7 @@ audio_queue = queue.Queue()
 #load whisper
 print("Loading Whisper model...")
 
-model = WhisperModel(
-    "tiny.en",
-    device="cpu",
-    compute_type="int8"
-)
-
-
-def transcribe(audio):
-    segments, _ = model.transcribe(
-        audio,
-        language="en",
-        beam_size=1,
-        condition_on_previous_text=False,
-        vad_filter=False
-    )
-
-    return " ".join(
-        s.text.strip() for s in segments
-    ).strip()
+model = load_model()
 
 #mqtt commands
 def on_mqtt_connect(client, userdata, flags, reason_code, properties):
@@ -229,7 +204,7 @@ try:
                 and silence_duration < END_SILENCE
             ):
                 audio = np.concatenate(speech_chunks)
-                partial = transcribe(audio)
+                partial = transcribe(model, audio)
                 display = partial.rstrip(".!?").casefold()
                 if display and display != last_partial:
                     print("Partial:", partial, flush=True)
@@ -239,7 +214,7 @@ try:
             # Process once speech has ended
             if silence_duration >= END_SILENCE:
                 audio = np.concatenate(speech_chunks)
-                final_text = transcribe(audio)
+                final_text = transcribe(model, audio)
                 print("Final:", final_text or "(empty)", flush=True)
                 execute_command(final_text, mqtt_client)
 

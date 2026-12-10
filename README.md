@@ -1,8 +1,9 @@
 # Run the voice-controlled smart home
 
-Run these commands from the repository root. For terminal-based voice control,
-start **Mosquitto → Wokwi → the Python voice app**. To transcribe uploaded audio
-without device control, see [Local speech recognition service](#local-speech-recognition-service).
+Run these commands from the repository root. Start Mosquitto and Wokwi first,
+then choose the [HomeSync dashboard](#run-the-homesync-dashboard) or the
+[terminal voice app](#3-run-the-python-voice-app). For transcription without
+device control, see [Local speech recognition service](#local-speech-recognition-service).
 
 ## 1. Start the MQTT broker
 
@@ -79,6 +80,29 @@ Enter the `iotuser` password when prompted. The first launch may download the Wh
 | “Open the door” | Servo moves |
 
 Wokwi also reports temperature, humidity, and motion in its serial output.
+
+## Run the HomeSync dashboard
+
+1. Start Mosquitto on port `1883` and wait for `MQTT connected!` in Wokwi.
+   The broker can be connected while Wokwi is offline.
+2. Start [FastAPI](#local-speech-recognition-service) on `127.0.0.1:8001`.
+   Check that `GET /health` reports `"modelReady":true`.
+3. From the [backend repository](https://github.com/DffaFyyz/smart-home-backend),
+   use Node.js 24 and run `npm ci`. Copy `.env.example` to `.env` if needed.
+   Set `MQTT_USERNAME=iotuser` and `MQTT_PASSWORD` for the authenticated
+   broker above, then run `npm run dev`. Check `http://127.0.0.1:8000/api/health` for
+   `"mqtt":{"connected":true}`.
+4. From the [frontend repository](https://github.com/DffaFyyz/smart-home-frontend),
+   follow its local startup instructions and open `http://localhost:5173`.
+   Use `VITE_API_BASE_URL=http://127.0.0.1:8000/api` and keep
+   `http://localhost:5173` in the backend's `CORS_ORIGINS`.
+   **Live** means the dashboard has synchronized with Express. **Speech ready**
+   means the Whisper model is ready. Device controls and monitoring can still
+   work when FastAPI is offline.
+
+Keep the unauthenticated Express control API on loopback for a local demo.
+The terminal voice app is a separate fallback and is not required by the
+dashboard.
 
 ## Local speech recognition service
 
@@ -212,7 +236,7 @@ Both endpoints use `{"detail":"..."}` for errors:
 | `503` | Model still loading or unavailable |
 | `500` | Transcription failed |
 
-### Measured latency and future integration
+### Measured latency and dashboard integration
 
 With the model warmed up on an Intel Core Ultra 5 125H, five loopback requests
 per duration used cumulative prefixes of the same recorded speech. Inference
@@ -226,21 +250,16 @@ upload, decoding, VAD, and the response.
 | 4 s | 334 ms | 352 ms | 260 to 451 ms |
 | 8 s | 323 ms | 370 ms | 350 to 410 ms |
 
-Start with one partial request about every **1 second** and at most one
-outstanding partial across sessions. Skip old snapshots when Python is busy.
-CPU load and the amount of recognized speech affect response time, so tune the
-interval using measurements on the host that runs the service.
+The browser streams PCM to Express over Socket.IO. Express wraps the
+cumulative audio in WAV and calls `/transcribe/partial` about once a second,
+skipping intermediate snapshots while inference is active. CPU load and
+the amount of recognized speech affect response time.
 
-The planned path is browser microphone → Socket.IO → Express audio buffering
-→ Python `/transcribe/partial` → Express → browser. Express should wrap the PCM
-buffer in a fresh WAV file for each snapshot. When recording stops, stop
-scheduling partials, discard any preview results for that completed session,
-and wait for outstanding partial work before submitting the final recording.
-Python cannot preempt an active partial, so keep new partials paused while the
-final request needs the slot. If Express times out or aborts a partial upload,
-the slot may still be busy. `/health` cannot tell you when it is free. The
-completed recording continues through the existing voice command flow. Only
-a final response can supply a command for execution.
+When recording stops, Express stops scheduling partials and coordinates
+outstanding work with the final REST upload. Python cannot preempt an active
+partial. If Express times out or aborts its request, inference can still
+occupy the slot, and `/health` continues to report model readiness. Only a
+successful final response can supply a command for execution.
 
 ## Quick troubleshooting
 

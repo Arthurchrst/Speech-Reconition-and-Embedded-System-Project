@@ -82,11 +82,11 @@ Wokwi also reports temperature, humidity, and motion in its serial output.
 
 ## Local speech recognition service
 
-HomeSync's Python HTTP service transcribes short recordings and returns a
-recognized command, if any. It does not need a microphone, broker, or Wokwi.
-In the next phase, Express will forward browser recordings to this service
-and pass recognized commands through its existing device command path with
-`source: "voice"`. Nothing is executed by `/transcribe`.
+HomeSync's Python HTTP service transcribes completed recordings and cumulative
+audio snapshots. It does not need a microphone, broker, or Wokwi. Express
+already forwards completed browser recordings and uses its device command path
+with `source: "voice"` when `/transcribe` returns a command. The Python HTTP
+service never executes commands or publishes MQTT messages.
 
 Use the same Python 3.13 environment and `requirements.txt` as the terminal
 app. FastAPI, Uvicorn, and `python-multipart` provide the HTTP interface;
@@ -148,7 +148,59 @@ in conversation, unsupported devices, repeats, and compound commands return
 `command: null`. The terminal app still tolerates repeated copies of the
 same phrase. `CLOSE` is the action; `CLOSED` is a device state report.
 
-Errors use `{"detail":"..."}`:
+### `POST /transcribe/partial`
+
+Send one complete audio file as multipart/form-data in the `audio` field. Each
+file contains all audio captured so far for that recording. Use WAV with mono,
+16 kHz, signed 16-bit little-endian PCM when assembling snapshots from raw
+samples. Complete WebM/Opus, Ogg/Opus, and MP4/AAC files also work. Individual
+MediaRecorder fragments may lack the headers needed to decode on their own.
+Both endpoints use PyAV to decode and convert audio to mono at 16 kHz. Both
+enforce **5 MiB per file** and **10 seconds of decoded audio**. Uploads are
+closed after processing, and the service keeps no audio or transcript history.
+
+```sh
+curl -i -F 'audio=@./partial-recording.wav;type=audio/wav' \
+  http://127.0.0.1:8001/transcribe/partial
+```
+
+HTTP `200` returns the current hypothesis for the whole snapshot:
+
+```json
+{"transcription":"Turn on the","isFinal":false}
+```
+
+Silence or a snapshot with no recognized speech returns
+`{"transcription":"","isFinal":false}`. A partial never includes a command.
+Replace the displayed text with the latest hypothesis. More audio can change
+earlier words, and a short snapshot may yield no text. Faster-Whisper decodes
+each snapshot from scratch with the same voice activity detection and inference
+settings as the final endpoint. It does not keep a streaming decoder state.
+Background noise and clipped words can still lead to recognition errors.
+
+To try cumulative snapshots with FFmpeg installed, cut one spoken recording
+from its beginning at several offsets. FFmpeg is optional for this example.
+
+```sh
+for seconds in 1 2 4 8; do
+  ffmpeg -v error -y -i ./recording.wav -t "$seconds" \
+    -ac 1 -ar 16000 -c:a pcm_s16le "/tmp/homesync-${seconds}s.wav"
+  curl -sS -F "audio=@/tmp/homesync-${seconds}s.wav;type=audio/wav" \
+    http://127.0.0.1:8001/transcribe/partial
+  printf '\n'
+done
+```
+
+### Capacity and errors
+
+Both endpoints share one model and one slot for upload, decoding, and
+inference. A competing request gets HTTP `409` immediately with
+`{"detail":"Another transcription request is in progress."}`. There is no
+inference queue. Inference runs off the event loop, so `/health` stays
+available and continues to report model readiness while the slot is busy.
+Disconnecting the HTTP client during inference does not interrupt the work.
+
+Both endpoints use `{"detail":"..."}` for errors:
 
 | Status | Meaning |
 | --- | --- |
@@ -159,6 +211,36 @@ Errors use `{"detail":"..."}`:
 | `422` | Corrupted audio, missing audio track, or no decoded samples |
 | `503` | Model still loading or unavailable |
 | `500` | Transcription failed |
+
+### Measured latency and future integration
+
+With the model warmed up on an Intel Core Ultra 5 125H, five loopback requests
+per duration used cumulative prefixes of the same recorded speech. Inference
+timing includes collecting Whisper's text segments. HTTP timing also includes
+upload, decoding, VAD, and the response.
+
+| Audio | Inference median | HTTP median | HTTP range |
+| --- | ---: | ---: | ---: |
+| 1 s | 381 ms | 394 ms | 375 to 422 ms |
+| 2 s | 326 ms | 354 ms | 273 to 452 ms |
+| 4 s | 334 ms | 352 ms | 260 to 451 ms |
+| 8 s | 323 ms | 370 ms | 350 to 410 ms |
+
+Start with one partial request about every **1 second** and at most one
+outstanding partial across sessions. Skip old snapshots when Python is busy.
+CPU load and the amount of recognized speech affect response time, so tune the
+interval using measurements on the host that runs the service.
+
+The planned path is browser microphone → Socket.IO → Express audio buffering
+→ Python `/transcribe/partial` → Express → browser. Express should wrap the PCM
+buffer in a fresh WAV file for each snapshot. When recording stops, stop
+scheduling partials, discard any preview results for that completed session,
+and wait for outstanding partial work before submitting the final recording.
+Python cannot preempt an active partial, so keep new partials paused while the
+final request needs the slot. If Express times out or aborts a partial upload,
+the slot may still be busy. `/health` cannot tell you when it is free. The
+completed recording continues through the existing voice command flow. Only
+a final response can supply a command for execution.
 
 ## Quick troubleshooting
 

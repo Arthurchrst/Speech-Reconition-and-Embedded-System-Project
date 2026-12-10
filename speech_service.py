@@ -123,18 +123,35 @@ def decode_recording(file):
     return np.frombuffer(samples, dtype=np.int16).astype(np.float32) / 32768.0
 
 
-def recognize_recording(model, file):
+def transcribe_recording(model, file):
     audio = decode_recording(file)
     speech = get_speech_timestamps(audio, vad_options=VOICE_OPTIONS, sampling_rate=SAMPLE_RATE)
-    text = transcribe(model, audio) if speech else ""
+    return transcribe(model, audio) if speech else ""
+
+
+def recognize_recording(model, file):
+    text = transcribe_recording(model, file)
     command = parse_command(text, standalone=True)
     if command:
         command["device"] = command["device"].lower()
     return {"transcription": text, "command": command}
 
 
+def recognize_partial_recording(model, file):
+    return {"transcription": transcribe_recording(model, file), "isFinal": False}
+
+
 @app.post("/transcribe")
 async def transcribe_audio(request: Request):
+    return await process_upload(request, recognize_recording)
+
+
+@app.post("/transcribe/partial")
+async def transcribe_partial_audio(request: Request):
+    return await process_upload(request, recognize_partial_recording)
+
+
+async def process_upload(request, recognize):
     if app.state.model_status == "loading":
         raise HTTPException(503, "Whisper model is still loading.")
     if app.state.model_status != "ready":
@@ -172,7 +189,7 @@ async def transcribe_audio(request: Request):
                 raise HTTPException(413, "Audio upload exceeds 5 MiB.")
 
             try:
-                return await run_in_threadpool(recognize_recording, app.state.model, audio.file)
+                return await run_in_threadpool(recognize, app.state.model, audio.file)
             except HTTPException:
                 raise
             except Exception:
